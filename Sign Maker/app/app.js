@@ -184,7 +184,7 @@ function addonForm(){
     row.append(cb,el('span',{},name),m('price','Price'),m('up','Usual price'));return row});
   $('#addons').replaceChildren(el('div',{className:'add addhead'},...['','Product','Price ($)','Usual ($)'].map(t=>el('span',{},t))),...rows,
     el('label',{className:'check'},tick,'I checked the add-on prices against the shop today'),
-    ...(S.shop==='challenger'?[el('p',{className:'hint warn'},''+S.addons.filter(a=>liveOf(a.id)).length+' of '+S.addons.length+' prices are live today; the rest were saved on 25 Dec 2026. The Norton 2 and 4 year prices are not online, and in-store offers can differ: check them in the shop.')]:[]));
+    ...(S.shop==='challenger'?[el('p',{className:'hint warn'},''+(n=>n===S.addons.length?'All '+n+' prices are live today.':n+' of '+S.addons.length+' prices are live today; the rest were saved on 25 Dec 2026.')(S.addons.filter(a=>liveOf(a.id)).length)+' The Norton 2 and 4 year prices are not online, and in-store offers can differ: check them in the shop.')]:[]));
 }
 function build(){
   seg('#shops',Object.entries(SHOPS).map(([k,v])=>[k,v.name]),S.shop,k=>{setShop(k);build()});
@@ -192,7 +192,7 @@ function build(){
     const was=S.cells.length;while(S.cells.length<n)S.cells.push(blank());S.cells.length=n;
     if(was>2!==n>2)S.cells.forEach(c=>{if(c.l){const old=was>2;const cur=c.specs;const now=S.cells;S.cells={length:was};const prev=specsOf(c.l);S.cells=now;if(cur===prev)c.specs=specsOf(c.l)}});
     S.series=S.type=null;build()});
-  $('#shopnote').textContent=shop().note+(shop().field?(liveShop()?' Live prices loaded today at '+when(S.shop).time+'.':loading&&S.shop==='challenger'?' Getting today\'s prices...':' These were saved on 25 Dec 2026'+(WEB?'; today\'s could not be loaded.':'. Start with Sign Maker.cmd for live ones.')):'');
+  $('#shopnote').textContent=shop().note+(shop().field?(liveShop()?' Live prices loaded today at '+when(S.shop).time+'.':loading&&S.shop==='challenger'?' Getting today\'s prices...':' These were saved on 25 Dec 2026'+(WEB?(S.shop==='gaincity'?', because Gain City only allows live prices in the USB version. Check each one.':'; today\'s could not be loaded.'):'. Start with Sign Maker.cmd for live ones.')):'');
   $('#cells').replaceChildren(...S.cells.map(cellForm));
   $('#promo').value=S.promo;$('#fill').checked=S.fill;
   const none=S.cells.filter(c=>c.l&&!PHOTO_OF[c.l.part]).map(c=>c.l.model);$('#nophoto').textContent=none.length?' No photo available for '+none.join(', ')+'.':'';

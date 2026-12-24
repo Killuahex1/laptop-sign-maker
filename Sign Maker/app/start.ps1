@@ -1,5 +1,5 @@
 # Started by "Sign Maker.cmd". Checks the internet, offers DeckCraft if there is no PowerPoint, gets today's
-# Challenger and Gain City prices, opens the sign maker, then opens the sign you save.
+# Gain City prices, opens the sign maker, then opens the sign you save.
 # Keep this file plain ASCII: Windows PowerShell 5.1 misreads other characters.
 param([switch]$NoOpen, [switch]$PretendNoPowerPoint, [string]$TestUrl = 'http://www.msftconnecttest.com/connecttest.txt')
 $ErrorActionPreference = 'Stop'
@@ -73,58 +73,22 @@ function Read-GainCity([string]$Html, $Found) {
     }
 }
 
-# Laptops are kept by model code, everything else by its web address name
-function Read-Challenger([string]$Json, $Found) {
-    foreach ($p in ($Json | ConvertFrom-Json).products) {
-        $v = @($p.variants)[0]
-        $price = [double]::Parse($v.price, $inv)
-        $usual = if ($v.compare_at_price) { [double]::Parse($v.compare_at_price, $inv) } else { $price }
-        $model = [regex]::Match($p.title, '(?i)\b\d\d-[a-z]{2}\d{4}[a-z]{1,2}\b').Value.ToUpper()
-        $key = if ($model) { $model } else { $p.handle }
-        $Found[$key] = @($price, [math]::Max($usual, $price), [bool]$v.available, $p.handle)
-    }
-}
-
-# Reads both shops' ordinary product pages, a few requests each. Challenger allows very few, so
-# its laptops come first (one page has them all) and its add-ons are tried once at the end.
-# If a shop stops answering, the prices it already gave are kept; the app marks the rest as saved ones.
-function Get-ShopPrices {
-    $shops = @{
-        gaincity = @{ name = 'Gain City'; base = 'https://www.gaincity.com/'; found = @{}; ok = $true
-            pages = 'brands/hp', 'brands/hp?p=2', 'brands/hp?p=3', 'brands/hp?p=4', 'computers-and-accessories/microsoft-software', 'computers-and-accessories/mouse' }
-        challenger = @{ name = 'Challenger'; base = 'https://online.challenger.sg/collections/'; found = @{}; ok = $true
-            pages = 'hp', 'norton', 'microsoft', 'logitech' | ForEach-Object { "$_/products.json?limit=250" } }
-    }
-    $temp = [IO.Path]::GetTempFileName(); $total = $shops.gaincity.pages.Count + $shops.challenger.pages.Count; $n = 0
-    foreach ($step in 'challenger 0', 'gaincity 0', 'gaincity 1', 'gaincity 2', 'gaincity 3', 'gaincity 4', 'gaincity 5', 'challenger again', 'challenger wait', 'challenger 1', 'challenger 2', 'challenger 3') {
-        $k, $i = $step -split ' '; $shop = $shops[$k]
-        if ($i -in 'again', 'wait') {   # the laptop page gets two more chances
-            if ($shop.found.Count) { continue }
-            if ($i -eq 'wait') { Write-Host 'Challenger asked for a pause. Waiting 1 minute...'; Start-Sleep 61 }
-            $shop.ok = $true; $i = 0; $n--
-        }
-        if (-not $shop.ok) { continue }
-        $i = [int]$i
-        $n++; Write-Host "Checking prices ($n of $total): $($shop.name)"
-        try {
-            # Windows' own curl: Gain City refuses PowerShell's web client
-            $status = & $curl -sSL -m 40 -A 'SignMaker/1.0' -o $temp -w '%{http_code}' ($shop.base + $shop.pages[$i])
-            if ($status -ne '200') { throw "answer $status" }
-            $text = [IO.File]::ReadAllText($temp)
-            if ($k -eq 'gaincity') { Read-GainCity $text $shop.found } else { Read-Challenger $text $shop.found }
-        } catch {
-            $shop.ok = $false
-            if ($shop.found.Count) { Write-Host "$($shop.name) is busy, so some of its prices will be the saved ones." }
-            else { Write-Host "$($shop.name) did not answer ($($_.Exception.Message))." -ForegroundColor Yellow }
-        }
-        Start-Sleep -Milliseconds 1500
+# Challenger is not here: the page itself loads those prices.
+function Get-GainCityPrices {
+    $found = @{}; $full = $true; $temp = [IO.Path]::GetTempFileName(); $i = 0
+    # The shop's rules (robots.txt) keep tools off its search page, so this reads its ordinary category pages
+    $pages = 'brands/hp', 'brands/hp?p=2', 'brands/hp?p=3', 'brands/hp?p=4', 'computers-and-accessories/microsoft-software', 'computers-and-accessories/mouse'
+    foreach ($page in $pages) {
+        $i++; Write-Host "Checking Gain City prices ($i of $($pages.Count))..."
+        # Windows' own curl: the shop refuses PowerShell's web client
+        & $curl -sSfL -m 25 -A 'SignMaker/1.0' -o $temp "https://www.gaincity.com/$page"
+        if ($LASTEXITCODE) { $full = $false; Write-Host "Gain City stopped answering (error $LASTEXITCODE). The app will use saved prices for the rest." -ForegroundColor Yellow; break }
+        Read-GainCity ([IO.File]::ReadAllText($temp)) $found
+        Start-Sleep -Milliseconds 1500   # the shop refuses quick repeat requests
     }
     Remove-Item $temp -ErrorAction SilentlyContinue
-    foreach ($k in 'challenger', 'gaincity') {
-        if ($shops[$k].found.Count) { Write-Host "$($shops[$k].name): $($shops[$k].found.Count) prices found." -ForegroundColor Green }
-        else { Write-Host "$($shops[$k].name): no prices today. The app will use the ones saved on 25 Dec 2026." -ForegroundColor Yellow }
-    }
-    @{ full = $shops.gaincity.ok -and $shops.challenger.found.Count -gt 0; gaincity = $shops.gaincity.found; challenger = $shops.challenger.found }
+    Write-Host "Found $($found.Count) Gain City prices."
+    @{ full = $full; found = $found }
 }
 
 # ---------- Start ----------
@@ -156,13 +120,11 @@ try {
     if (-not $old.full -or $age.TotalHours -ge 3 -or $age.TotalMinutes -lt -1 -or $old.date -ne (Get-Date).ToString('yyyy-MM-dd', $inv)) { $old = $null }
 } catch { $old = $null }
 if ($old) {
-    Write-Host "Using the shop prices checked at $($old.time)." -ForegroundColor Green
-    foreach ($k in 'full', 'date', 'time', 'challenger', 'gaincity') { $live[$k] = $old.$k }
+    Write-Host "Using the Gain City prices checked at $($old.time)." -ForegroundColor Green
+    foreach ($k in 'full', 'date', 'time', 'gaincity') { $live[$k] = $old.$k }
 } elseif ($net -ne 'none') {
-    Write-Host 'Getting today''s prices. This takes 1 to 2 minutes.'
-    $prices = Get-ShopPrices; $now = Get-Date
-    $live.full = $prices.full
-    foreach ($k in 'challenger', 'gaincity') { if ($prices[$k].Count) { $live[$k] = $prices[$k]; $live.date = $now.ToString('yyyy-MM-dd', $inv); $live.time = $now.ToString('h:mm tt', $inv) } }
+    $prices = Get-GainCityPrices
+    if ($prices.found.Count) { $now = Get-Date; $live.full = $prices.full; $live.gaincity = $prices.found; $live.date = $now.ToString('yyyy-MM-dd', $inv); $live.time = $now.ToString('h:mm tt', $inv) }
 }
 try { $live.part = ("$((Get-CimInstance Win32_ComputerSystem).SystemSKUNumber)" -split '#')[0].Trim().ToUpper() } catch { }
 try { [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'live.js'), 'window.LIVE=' + ($live | ConvertTo-Json -Depth 4 -Compress) + ';') }
