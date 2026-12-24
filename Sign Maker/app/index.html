@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Laptop Sign Maker</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<section id="form">
+  <h1>Laptop Sign Maker</h1>
+  <fieldset><legend>Shop</legend><div class="seg" id="shops"></div><p class="hint" id="shopnote"></p></fieldset>
+  <fieldset><legend>Laptops on the sign</legend><div class="seg" id="counts"></div>
+    <label class="check"><input type="checkbox" id="fill">Fill empty space</label>
+    <p class="hint">Adds the laptop's photo and stretches the layout into any gaps.<span id="nophoto"></span></p></fieldset>
+  <div id="cells"></div>
+  <details id="headbox"><summary>Heading and promo date</summary>
+    <label>Model series <input id="series"></label>
+    <div class="row"><label>Type <input id="type"></label><label>Promo valid until <input id="promo" type="date"></label></div>
+  </details>
+  <fieldset><legend id="addlegend">Add-on products</legend><div id="addons"></div></fieldset>
+</section>
+<section id="out">
+  <div id="stagewrap"><div id="stage"></div></div>
+  <ul id="problems"></ul>
+  <button id="save">Save PowerPoint</button><span id="saved" role="status"></span>
+</section>
+</main>
+<script src="data.js"></script>
+<script src="images.js"></script>
+<script src="photos.js"></script>
+<script src="live.js"></script>
+<script src="pptxgen.bundle.js"></script>
+<script src="sign.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

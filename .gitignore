@@ -1,0 +1,8 @@
+# Only the app is public. Everything else in this folder stays on this PC.
+/*
+!/.gitignore
+!/.github/
+!/README.md
+!/Sign Maker/
+/Sign Maker/DeckCraft*/
+/Sign Maker/app/live.js
