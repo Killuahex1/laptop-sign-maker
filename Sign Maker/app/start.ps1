@@ -6,6 +6,8 @@ $ErrorActionPreference = 'Stop'
 $curl = "$env:SystemRoot\System32\curl.exe"
 $drive = Split-Path $PSScriptRoot
 $inv = [cultureinfo]::InvariantCulture
+$now = [DateTime]::UtcNow.AddHours(8)   # Singapore time, whatever the laptop is set to
+$today = $now.ToString('yyyy-MM-dd', $inv)
 
 function Read-YesNo([string]$Question) {
     while ($true) {
@@ -30,7 +32,14 @@ function Get-Connection {
     'stable'
 }
 
-function Get-DeckCraft { Get-ChildItem (Join-Path $drive 'DeckCraft') -Filter deckcraft.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "windows-$arch-" } | Select-Object -First 1 }
+# A copy already installed on this laptop, or the portable one in this folder
+function Get-DeckCraft {
+    # Only folders that exist: for a missing one, Windows PowerShell searches everything around it
+    $places = @("$env:ProgramFiles\DeckCraft", "$env:LOCALAPPDATA\Programs\DeckCraft", "$env:LOCALAPPDATA\ArtCraft Launcher\apps" | Where-Object { Test-Path $_ })
+    if ($places) { $exe = Get-ChildItem $places -Filter deckcraft.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1; if ($exe) { return $exe } }
+    $own = Join-Path $drive 'DeckCraft'
+    if (Test-Path $own) { Get-ChildItem $own -Filter deckcraft.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "windows-$arch-" } | Select-Object -First 1 }
+}
 
 # Puts the portable DeckCraft beside the app. Nothing is installed on the laptop.
 function Install-DeckCraft {
@@ -68,7 +77,7 @@ function Read-GainCity([string]$Html, $Found) {
         $url = [regex]::Match($block, 'href="(https://www\.gaincity\.com/[a-z0-9\-]+)"').Groups[1].Value
         if ($code -and $price -and $url) {
             if (-not $usual) { $usual = $price }
-            $Found[$code] = @([double]::Parse($price, $inv), [double]::Parse($usual, $inv), $url)
+            $Found[$code] = @([double]::Parse($price, $inv), [double]::Parse($usual, $inv), $url, $today)
         }
     }
 }
@@ -102,30 +111,39 @@ while ($true) {
     else { Write-Host 'Internet: not connected. If this Wi-Fi has a login page, sign in to it first.' -ForegroundColor Yellow }
     if (-not (Read-YesNo 'Check again? (N continues with what there is)')) { break }
 }
-if ($net -eq 'none') { Write-Host 'Continuing offline. Prices will be the saved ones from 25 Dec 2026.' }
+if ($net -eq 'none') { Write-Host 'Continuing offline. Prices will be the last saved ones.' }
 
 $office = -not $PretendNoPowerPoint -and [bool]('HKLM:', 'HKCU:' | Where-Object { Test-Path "$_\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\powerpnt.exe" })
-if (-not $office -and -not (Get-DeckCraft)) {
+$deck = Get-DeckCraft
+if ($office) { Write-Host 'PowerPoint: found' -ForegroundColor Green }
+elseif ($deck) { Write-Host 'DeckCraft: found' -ForegroundColor Green }
+else {
     Write-Host "`nThis laptop has no PowerPoint. DeckCraft is a free app that can edit the signs."
     if ($net -eq 'none') { Write-Host 'It needs the internet to download, so it is skipped for now.' }
     elseif (Read-YesNo 'Add DeckCraft to this folder?') { Install-DeckCraft }
 }
 
 $live = @{ part = '' }
-# Prices this folder got in the last 3 hours are used again, so going from laptop to laptop is quick
-$old = $null
+# One full Gain City lookup per Singapore day, saved in this folder for every laptop.
+# Older finds are kept with their date, for days when the shop cannot be reached.
+$saved = @{}
 try {
     $old = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'live.js')) -replace '^window\.LIVE=' -replace ';\s*$' | ConvertFrom-Json
-    $age = (Get-Date) - [datetime]::ParseExact("$($old.date) $($old.time)", 'yyyy-MM-dd h:mm tt', $inv)
-    if (-not $old.full -or $age.TotalHours -ge 3 -or $age.TotalMinutes -lt -1 -or $old.date -ne (Get-Date).ToString('yyyy-MM-dd', $inv)) { $old = $null }
-} catch { $old = $null }
-if ($old) {
-    Write-Host "Using the Gain City prices checked at $($old.time)." -ForegroundColor Green
-    foreach ($k in 'full', 'date', 'time', 'gaincity') { $live[$k] = $old.$k }
+    if ($old.gaincity) {
+        foreach ($p in $old.gaincity.PSObject.Properties) { $v = $p.Value; $saved[$p.Name] = @($v[0], $v[1], $v[2], $(if ($v.Count -gt 3) { $v[3] } else { $old.date })) }
+        foreach ($k in 'full', 'date', 'time') { $live[$k] = $old.$k }
+    }
+} catch { $saved = @{} }
+if ($saved.Count -and $live.full -and $live.date -eq $today) {
+    Write-Host "Gain City prices were already looked up today at $($live.time). Using those." -ForegroundColor Green
 } elseif ($net -ne 'none') {
     $prices = Get-GainCityPrices
-    if ($prices.found.Count) { $now = Get-Date; $live.full = $prices.full; $live.gaincity = $prices.found; $live.date = $now.ToString('yyyy-MM-dd', $inv); $live.time = $now.ToString('h:mm tt', $inv) }
+    if ($prices.found.Count) {
+        foreach ($k in $prices.found.Keys) { $saved[$k] = $prices.found[$k] }
+        $live.full = $prices.full; $live.date = $today; $live.time = $now.ToString('h:mm tt', $inv)
+    }
 }
+if ($saved.Count) { $live.gaincity = $saved }
 try { $live.part = ("$((Get-CimInstance Win32_ComputerSystem).SystemSKUNumber)" -split '#')[0].Trim().ToUpper() } catch { }
 try { [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'live.js'), 'window.LIVE=' + ($live | ConvertTo-Json -Depth 4 -Compress) + ';') }
 catch { Write-Host 'Could not save the live prices here (is the thumb drive read-only?). The app will use its saved prices.' -ForegroundColor Yellow }

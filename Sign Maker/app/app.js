@@ -1,5 +1,7 @@
 const $=s=>document.querySelector(s), LIVE=window.LIVE||{};
-const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+// Always Singapore's date (UTC+8), whatever the laptop's time zone is
+const today=()=>new Date(Date.now()+288e5).toISOString().slice(0,10);
+const SAVED='2026-12-25';   // when the prices in data.js and below were checked
 const dmy=s=>s?s.split('-').reverse().join('/'):'';
 const money=v=>{const n=parseFloat(String(v).replace(/[$,\s]/g,''));return !(n>0)?'':'$'+(Number.isInteger(n)?n:n.toFixed(2))};
 const GIFT_ENDS='2026-12-31';   // HP Microsoft 365 Personal redemption flyer
@@ -29,37 +31,46 @@ const SHOPS={
       item('910-006932','mouse3s',['Logitech MX Anywhere','3S Wireless Mouse'],102,139)]},
 };
 // Today's prices for the chosen shop, when the app was started with Sign Maker.cmd and the shop answered
-const when=k=>LIVE.stamp&&LIVE.stamp[k]||{date:LIVE.date,time:LIVE.time};
+const when=k=>LIVE.stamp&&LIVE.stamp[k]||{date:LIVE.date,time:LIVE.time,full:LIVE.full};
 const liveShop=()=>when(S.shop).date===today()&&LIVE[S.shop]||null;
-const liveOf=code=>{const p=liveShop();return p&&(p[code.toUpperCase()]||p[code])||null};
+// Every looked-up price ends with the day it was seen. The last one found is kept for days when a lookup fails
+const dateOf=v=>/^\d{4}-\d\d-\d\d$/.test(v[v.length-1])?v[v.length-1]:SAVED;
+const lastOf=code=>{const p=LIVE[S.shop],v=p&&(p[code.toUpperCase()]||p[code]);return v&&dateOf(v)>=SAVED?v:null};
+const liveOf=code=>{const v=lastOf(code);return v&&dateOf(v)===today()?v:null};
+const priceOf=l=>lastOf(l.part)||lastOf(l.model)||l[shop().field]||null;
 
 const S={shop:'challenger',cells:[blank()],series:null,type:null,promo:GIFT_ENDS,addons:[],addChecked:false,fill:true};
 // Challenger lets any web page read its product lists, but only a few requests at a time: laptops first, then add-ons
 const WEB=location.protocol.startsWith('http');
 let loading=false;
 async function loadChallenger(){
-  if(when('challenger').date===today()&&LIVE.challenger)return;
+  // One full lookup per Singapore day, kept in this browser. A lookup that stopped halfway is tried again next time
   const use=(prices,stamp)=>{LIVE.challenger=prices;LIVE.stamp={gaincity:when('gaincity'),challenger:stamp}};
-  try{const k=JSON.parse(localStorage.getItem('challenger'));if(k&&k.stamp.date===today()&&Date.now()-k.at<3*36e5)use(k.prices,k.stamp)}catch{}
-  if(!LIVE.challenger||when('challenger').date!==today()){
+  try{const k=JSON.parse(localStorage.getItem('prices-challenger'));if(k&&k.stamp&&k.prices)use(k.prices,k.stamp)}catch{}
+  if(!LIVE.challenger||when('challenger').date!==today()||!when('challenger').full){
     loading=true;build();
-    const prices={},keep=new Set([...LAPTOPS.map(l=>l.model.toUpperCase()),...SHOPS.challenger.addons.map(a=>a.id)]);
+    let full=true;const prices={},keep=new Set([...LAPTOPS.map(l=>l.model.toUpperCase()),...SHOPS.challenger.addons.map(a=>a.id)]);
     try{for(const c of['hp','norton','microsoft','logitech']){
-      const r=await fetch(`https://online.challenger.sg/collections/${c}/products.json?limit=250`);if(!r.ok)break;
-      for(const p of(await r.json()).products){const v=p.variants[0],m=p.title.match(/\b\d\d-[a-z]{2}\d{4}[a-z]{1,2}\b/i),key=m?m[0].toUpperCase():p.handle;
-        if(keep.has(key))prices[key]=[+v.price,Math.max(+v.compare_at_price||0,+v.price),!!v.available,p.handle]}
-    }}catch{}
+      const r=await fetch(`https://online.challenger.sg/collections/${c}/products.json?limit=250`);if(!r.ok){full=false;break}
+      const list=(await r.json()).products;if(!list.length)full=false;
+      for(const p of list){const v=p.variants[0],m=p.title.match(/\b\d\d-[a-z]{2}\d{4}[a-z]{1,2}\b/i),key=m?m[0].toUpperCase():p.handle;
+        if(keep.has(key))prices[key]=[+v.price,Math.max(+v.compare_at_price||0,+v.price),!!v.available,p.handle,today()]}
+    }}catch{full=false}
     loading=false;
-    if(Object.keys(prices).length){const stamp={date:today(),time:new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})};use(prices,stamp);
-      try{localStorage.setItem('challenger',JSON.stringify({at:Date.now(),stamp,prices}))}catch{}}
+    if(Object.keys(prices).length){const stamp={date:today(),time:new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}),full};use({...LIVE.challenger,...prices},stamp);
+      try{localStorage.setItem('prices-challenger',JSON.stringify({stamp,prices:LIVE.challenger}))}catch{}}
   }
   // Fill in what the promoter has not changed
   if(S.shop==='challenger'){
     S.cells.forEach(c=>{if(c.l&&!c.touched)setPrice(c)});
-    S.addons.forEach(a=>{const v=liveOf(a.id);if(v&&!a.touched)Object.assign(a,{price:v[0],up:v[1]>v[0]?v[1]:''})});
+    S.addons.forEach(a=>{const v=lastOf(a.id);if(v&&!a.touched)Object.assign(a,{price:v[0],up:v[1]>v[0]?v[1]:''})});
   }
   if(!document.activeElement||!document.activeElement.matches('input,textarea'))build();else pending=true;
 }
+// Page left open past midnight: yesterday's prices need today's lookup, and today's tick
+let day=today();
+addEventListener('focus',()=>{if(day===today())return;day=today();
+  S.cells.forEach(c=>{if(!c.l)return;if(c.touched)c.checked=false;else setPrice(c)});S.addChecked=false;build();loadChallenger()});
 // Do not redraw the form under someone's typing; wait until they leave the box
 let pending=false;
 addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!document.activeElement.matches('input,textarea')){pending=false;build()}},150));
@@ -74,9 +85,8 @@ function specsOf(l){
 }
 function setPrice(c){
   const l=c.l,f=shop().field; c.price=c.up=c.src='';c.checked=false; if(!l)return;
-  let p=f&&l[f];
-  const v=liveOf(l.part)||liveOf(l.model); if(v){p=v;c.src='live';c.checked=true}
-  if(p){c.price=p[0];c.up=p[1]>p[0]?p[1]:'';c.src=c.src||'saved'}
+  const p=f&&priceOf(l);
+  if(p){c.price=p[0];c.up=p[1]>p[0]?p[1]:'';c.checked=!!(liveOf(l.part)||liveOf(l.model));c.src=c.checked?'live':'saved'}
   // "Exclusive" only for the two models Challenger advertises that way
   const only=S.shop==='challenger'&&['D6ZB4PA','D6ZB6PA'].includes(l.part);
   c.label=only?'Challenger Exclusive:':c.up?shop().label:'Price:';
@@ -90,7 +100,7 @@ function setShop(k){
   S.shop=k;S.addChecked=false;
   let kept={};try{kept=JSON.parse(localStorage.getItem('addons-'+k)||'{}')}catch{}
   let live=0;
-  S.addons=shop().addons.map(a=>{const v=liveOf(a.id);if(v)live++;return{...a,...(k==='harvey'?kept[a.id]:{}),...(v?{price:v[0],up:v[1]>v[0]?v[1]:''}:{})}});
+  S.addons=shop().addons.map(a=>{const v=lastOf(a.id);if(liveOf(a.id))live++;return{...a,...(k==='harvey'?kept[a.id]:{}),...(v?{price:v[0],up:v[1]>v[0]?v[1]:''}:{})}});
   // Challenger's are "with purchase" prices, and two Norton ones are not online, so those are always checked by hand
   if(k==='gaincity'&&live===S.addons.length)S.addChecked=true;
   S.cells.forEach(setPrice);
@@ -161,8 +171,8 @@ function cellForm(c,i){
   const f=(key,label,tag='input',props={})=>{const inp=el(tag,{value:c[key],...props});
     inp.oninput=()=>{c[key]=inp.value;c.touched=true;if(key==='price'||key==='up'){c.checked=false;tick.checked=false}refresh()};return el('label',{},label,inp)};
   const tick=el('input',{type:'checkbox',checked:c.checked});tick.onchange=()=>{c.checked=tick.checked;c.touched=true;refresh()};
-  const n=shop().name,lv=S.shop==='challenger'&&(liveOf(c.l.model)||c.l.challenger),out=lv&&!lv[2];
-  const st={live:['ok',`Live from ${n} today, ${when(S.shop).time||''}${out?'. Sold out online':''}`],saved:['warn',`${liveShop()?'Not on the shop\'s list today. ':''}Saved price from 25 Dec 2026${out?'. It was sold out online then':''}`],'':['warn',S.shop==='harvey'?'Type the price from the shop tag':`Not found on ${n}'s website. Type the price if the store sells it`]}[c.src];
+  const n=shop().name,seen=shop().field&&priceOf(c.l),lv=S.shop==='challenger'&&seen,out=lv&&!lv[2];
+  const st={live:['ok',`Live from ${n}, looked up today at ${when(S.shop).time||''}${out?'. Sold out online':''}`],saved:['warn',`${liveShop()?'Not on the shop\'s list today. ':''}Saved price from ${seen?dmy(dateOf(seen)):''}${out?'. It was sold out online then':''}`],'':['warn',S.shop==='harvey'?'Type the price from the shop tag':`Not found on ${n}'s website. Type the price if the store sells it`]}[c.src];
   box.append(el('p',{className:'hint '+st[0]},st[1]+'. ',el('a',{href:shop().link(c.l),target:'_blank',rel:'noopener',textContent:'Open '+n+' page'})),
     el('div',{className:'row'},f('price','Price ($)','input',{inputMode:'decimal'}),f('up','Usual price ($)','input',{inputMode:'decimal'}),f('label','Price label')),
     el('label',{className:'check'},tick,'I checked this price against the shop today'),
@@ -184,7 +194,7 @@ function addonForm(){
     row.append(cb,el('span',{},name),m('price','Price'),m('up','Usual price'));return row});
   $('#addons').replaceChildren(el('div',{className:'add addhead'},...['','Product','Price ($)','Usual ($)'].map(t=>el('span',{},t))),...rows,
     el('label',{className:'check'},tick,'I checked the add-on prices against the shop today'),
-    ...(S.shop==='challenger'?[el('p',{className:'hint warn'},''+(n=>n===S.addons.length?'All '+n+' prices are live today.':n+' of '+S.addons.length+' prices are live today; the rest were saved on 25 Dec 2026.')(S.addons.filter(a=>liveOf(a.id)).length)+' The Norton 2 and 4 year prices are not online, and in-store offers can differ: check them in the shop.')]:[]));
+    ...(S.shop==='challenger'?[el('p',{className:'hint warn'},''+(n=>n===S.addons.length?'All '+n+' prices are live today.':n+' of '+S.addons.length+' prices are live today; the rest are older saved prices.')(S.addons.filter(a=>liveOf(a.id)).length)+' The Norton 2 and 4 year prices are not online, and in-store offers can differ: check them in the shop.')]:[]));
 }
 function build(){
   seg('#shops',Object.entries(SHOPS).map(([k,v])=>[k,v.name]),S.shop,k=>{setShop(k);build()});
@@ -192,7 +202,7 @@ function build(){
     const was=S.cells.length;while(S.cells.length<n)S.cells.push(blank());S.cells.length=n;
     if(was>2!==n>2)S.cells.forEach(c=>{if(c.l){const old=was>2;const cur=c.specs;const now=S.cells;S.cells={length:was};const prev=specsOf(c.l);S.cells=now;if(cur===prev)c.specs=specsOf(c.l)}});
     S.series=S.type=null;build()});
-  $('#shopnote').textContent=shop().note+(shop().field?(liveShop()?' Live prices loaded today at '+when(S.shop).time+'.':loading&&S.shop==='challenger'?' Getting today\'s prices...':' These were saved on 25 Dec 2026'+(WEB?(S.shop==='gaincity'?', because Gain City only allows live prices in the USB version. Check each one.':'; today\'s could not be loaded.'):'. Start with Sign Maker.cmd for live ones.')):'');
+  $('#shopnote').textContent=shop().note+(shop().field?(liveShop()?(when(S.shop).full?' Today\'s prices were looked up at '+when(S.shop).time+' and saved. The next lookup is tomorrow (Singapore time).':' Only part of today\'s lookup worked, at '+when(S.shop).time+'. Reopen the app to try again.'):loading&&S.shop==='challenger'?' Getting today\'s prices...':' These are saved prices from '+dmy([when(S.shop).date||'',SAVED].sort()[1])+(S.shop!=='gaincity'?'. Today\'s could not be loaded. Check the Wi-Fi, then reopen the app.':WEB?', because Gain City only allows live prices in the USB version. Check each one.':'. Today\'s could not be loaded. Check the Wi-Fi, then start Sign Maker.cmd again.')):'');
   $('#cells').replaceChildren(...S.cells.map(cellForm));
   $('#promo').value=S.promo;$('#fill').checked=S.fill;
   const none=S.cells.filter(c=>c.l&&!PHOTO_OF[c.l.part]).map(c=>c.l.model);$('#nophoto').textContent=none.length?' No photo available for '+none.join(', ')+'.':'';
@@ -212,4 +222,5 @@ addEventListener('resize',scale);
 // Started on a demo laptop: choose that laptop already
 const me=LIVE.part&&LAPTOPS.find(l=>l.part===LIVE.part);if(me)pick(S.cells[0],me);
 setShop('challenger');build();
+$('#editor').hidden=!WEB;   // a web page cannot see what is installed, so it only shows where to get an editor
 loadChallenger();
