@@ -5,6 +5,8 @@ const SAVED='2026-12-25';   // when the prices in data.js and below were checked
 const dmy=s=>s?s.split('-').reverse().join('/'):'';
 const money=v=>{const n=parseFloat(String(v).replace(/[$,\s]/g,''));return !(n>0)?'':'$'+(Number.isInteger(n)?n:n.toFixed(2))};
 const GIFT_ENDS='2026-12-31';   // HP Microsoft 365 Personal redemption flyer
+// Gain City's TPM Opening Sale (14 Dec 2026 - 3 Jan 2027). Terms: HP laptops take part; Gain City online store only
+const SALE={ends:'2027-01-03',text:'+ 12% Off'};
 const GIFT='Redeem Microsoft 365 Personal';
 const gcSearch=q=>'https://www.gaincity.com/catalogsearch/result/?q='+encodeURIComponent(q);
 
@@ -24,7 +26,7 @@ const SHOPS={
       item('biz','biz',['Microsoft Office Home &','Business 2024 (1 Device)'],'',''),item('pers','pers',['Microsoft 365 Personal','(1 User) Subscription'],'',''),
       item('fam','fam',['Microsoft 365 Family','(6 Users) Subscription'],'',''),item('mouse','mouse3s',['Logitech MX Anywhere','3S Wireless Mouse'],'','')].map(a=>({...a,on:false}))},
   gaincity:{name:'Gain City',field:'gaincity',plus:'',label:'Promo Price:',addTitle:'Add-on Products:',tag:'Price: ',
-    note:'Gain City does not sell Norton or any antivirus online, so it is left out. The MX Anywhere 2S is replaced by the 3S, the closest it sells. Its site also advertises 12% off selected items in the cart until 3 Jan 2027; that is not on the sign.',
+    note:'Gain City does not sell Norton or any antivirus online, so it is left out. The MX Anywhere 2S is replaced by the 3S, the closest it sells.',
     link:l=>l.gaincity?l.gaincity[2]:gcSearch(l.part),
     addons:[item('EP2-06810','home',['Microsoft Office','Home 2024 (1 Device)'],257,275),item('EP2-06629','biz',['Microsoft Office Home &','Business 2024 (1 Device)'],359,379),
       item('EP2-32408-PWP','pers',['Microsoft 365 Personal','(1 User) Subscription'],154.99,''),item('EP2-36888','fam',['Microsoft 365 Family','(6 Users) Subscription'],189.99,''),
@@ -39,7 +41,10 @@ const lastOf=code=>{const p=LIVE[S.shop],v=p&&(p[code.toUpperCase()]||p[code]);r
 const liveOf=code=>{const v=lastOf(code);return v&&dateOf(v)===today()?v:null};
 const priceOf=l=>lastOf(l.part)||lastOf(l.model)||l[shop().field]||null;
 
-const S={shop:'challenger',cells:[blank()],series:null,type:null,promo:GIFT_ENDS,addons:[],addChecked:false,fill:true};
+const S={shop:'challenger',cells:[blank()],series:null,type:null,promo:GIFT_ENDS,addons:[],addChecked:false,fill:true,sale:false};
+// The 12% can go on a laptop only if Gain City sells it online, and today's lookup (if there is one) still shows the offer on it
+const saleOn=()=>S.shop==='gaincity'&&S.sale&&today()<=SALE.ends;
+const inSale=l=>{const p=l&&priceOf(l);return !!p&&!(p.length>4&&!p[3])};
 // Challenger lets any web page read its product lists, but only a few requests at a time: laptops first, then add-ons
 const WEB=location.protocol.startsWith('http');
 let loading=false;
@@ -81,7 +86,7 @@ const shop=()=>SHOPS[S.shop];
 function specsOf(l){
   const [a,px,b]=l.screen, small=S.cells.length>2;
   const scr=small?[a,b].filter(Boolean).join(' '):`${a} (${px})${b?', '+b:''}`;
-  return [small?l.cpu.replace('14th Gen ',''):l.cpu,l.ram+' | '+l.disk,'Windows 11 '+(l.model.startsWith('16-BK')?'Pro':'Home'),l.gpu,scr,...(l.war||[])].join('\n');
+  return [small?l.cpu.replace('14th Gen ',''):l.cpu,l.ram+' | '+l.disk,'Windows 11 '+(l.os==='Pro'||l.model.startsWith('16-BK')?'Pro':'Home'),l.gpu,scr,...(l.war||[])].join('\n');
 }
 function setPrice(c){
   const l=c.l,f=shop().field; c.price=c.up=c.src='';c.checked=false; if(!l)return;
@@ -115,8 +120,8 @@ function model(){
   const gifts=S.cells.some(c=>/365/.test(c.free)), lines=t=>t.split('\n').map(x=>x.trim()).filter(Boolean);
   return{series:val('series'),type:val('type'),promo:dmy(S.promo),valueClub:shop().valueClub,fill:S.fill,addTitle:shop().addTitle,
     addons:S.addons.filter(a=>a.on).map(a=>({name:a.name,img:IMG[a.img],tag:shop().tag,price:money(a.price)||'$[price]',up:money(a.up),more:a.more})),
-    cells:S.cells.map(c=>({model:c.l?c.l.model.toUpperCase():'[choose a laptop]',specs:lines(c.specs),good:lines(c.good),label:c.label,price:money(c.price)||'$[price]',up:money(c.up),plus:shop().plus,free:c.free||'-',photo:c.l&&PHOTOS[PHOTO_OF[c.l.part]]})),
-    foot:gifts?{title:'How to redeem your free Microsoft 365 Personal',lines:['Go to realapp.ext.hp.com/Redemption/sg/Customer/Index and click "Redeem Now"','Submit your product and personal details, then verify with the OTP','Your gift code comes by email. Redeem within 14 days of purchase.'],small:'HP promotion till 31 Dec 2026. Terms and conditions apply.'}
+    cells:S.cells.map(c=>({model:c.l?c.l.model.toUpperCase():'[choose a laptop]',specs:lines(c.specs),good:lines(c.good),label:c.label,price:money(c.price)||'$[price]',up:money(c.up),plus:saleOn()&&inSale(c.l)?SALE.text:shop().plus,free:c.free||'-',photo:c.l&&PHOTOS[PHOTO_OF[c.l.part]]})),
+    foot:gifts?{title:'How to redeem your free Microsoft 365 Personal',qr:IMG.qr,lines:['Scan the QR code, or go to realapp.ext.hp.com/Redemption/sg/Customer/Index and click "Redeem Now"','Submit your product and personal details, then verify with the OTP','Your gift code comes by email. Redeem within 14 days of purchase.'],small:'HP promotion till 31 Dec 2026. Terms and conditions apply.'}
       :{title:'Ask our HP promoter for a demo',lines:[],small:'Terms and conditions apply.'}};
 }
 function problems(){
@@ -130,6 +135,7 @@ function problems(){
     else if(/365/.test(c.free)&&today()>GIFT_ENDS)p.push(n+': HP\'s Microsoft 365 offer ended on 31/12/2026');
     else if(/365/.test(c.free)&&S.promo>GIFT_ENDS)p.push(n+': the free Microsoft 365 ends 31/12/2026, before your promo date');
   });
+  if(saleOn()&&S.promo>SALE.ends)p.push('Gain City\'s 12% off ends 3/1/2027, before your promo date');
   const ids=S.cells.filter(c=>c.l).map(c=>c.l.part);if(new Set(ids).size<ids.length)p.push('The same laptop is chosen twice');
   if(!S.promo||S.promo<today())p.push('Promo date has passed: set a new one under "Heading and promo date"');
   const on=S.addons.filter(a=>a.on);
@@ -176,6 +182,7 @@ function cellForm(c,i){
   box.append(el('p',{className:'hint '+st[0]},st[1]+'. ',el('a',{href:shop().link(c.l),target:'_blank',rel:'noopener',textContent:'Open '+n+' page'})),
     el('div',{className:'row'},f('price','Price ($)','input',{inputMode:'decimal'}),f('up','Usual price ($)','input',{inputMode:'decimal'}),f('label','Price label')),
     el('label',{className:'check'},tick,'I checked this price against the shop today'),
+    ...(saleOn()?[el('p',{className:'hint '+(inSale(c.l)?'ok':'warn')},inSale(c.l)?'The sign shows '+SALE.text+' after the price.':'Gain City does not show the 12% offer on this laptop, so it is left off.')]:[]),
     f('free','Free gift'),
     el('p',{className:'hint '+(c.l.m365?'ok':'')},c.l.m365?(today()<=GIFT_ENDS?'On HP\'s Microsoft 365 Personal list, till 31 Dec 2026.':'HP\'s Microsoft 365 offer ended on 31 Dec 2026.'):'Not on HP\'s Microsoft 365 Personal list.'),
     el('details',{open:!!c.open,ontoggle:e=>c.open=e.target.open},el('summary',{textContent:'Specs and good points'}),
@@ -203,11 +210,13 @@ function build(){
     if(was>2!==n>2)S.cells.forEach(c=>{if(c.l){const old=was>2;const cur=c.specs;const now=S.cells;S.cells={length:was};const prev=specsOf(c.l);S.cells=now;if(cur===prev)c.specs=specsOf(c.l)}});
     S.series=S.type=null;build()});
   $('#shopnote').textContent=shop().note+(shop().field?(liveShop()?(when(S.shop).full?' Today\'s prices were looked up at '+when(S.shop).time+' and saved. The next lookup is tomorrow (Singapore time).':' Only part of today\'s lookup worked, at '+when(S.shop).time+'. Reopen the app to try again.'):loading&&S.shop==='challenger'?' Getting today\'s prices...':' These are saved prices from '+dmy([when(S.shop).date||'',SAVED].sort()[1])+(S.shop!=='gaincity'?'. Today\'s could not be loaded. Check the Wi-Fi, then reopen the app.':WEB?', because Gain City only allows live prices in the USB version. Check each one.':'. Today\'s could not be loaded. Check the Wi-Fi, then start Sign Maker.cmd again.')):'');
+  $('#salebox').hidden=!(S.shop==='gaincity'&&today()<=SALE.ends);$('#sale').checked=S.sale;
   $('#cells').replaceChildren(...S.cells.map(cellForm));
   $('#promo').value=S.promo;$('#fill').checked=S.fill;
   const none=S.cells.filter(c=>c.l&&!PHOTO_OF[c.l.part]).map(c=>c.l.model);$('#nophoto').textContent=none.length?' No photo available for '+none.join(', ')+'.':'';
 addonForm();refresh();
 }
+$('#sale').onchange=e=>{S.sale=e.target.checked;build()};
 $('#fill').onchange=e=>{S.fill=e.target.checked;refresh()};
 for(const k of['series','type'])$('#'+k).oninput=e=>{S[k]=e.target.value;refresh()};
 $('#promo').onchange=e=>{S.promo=e.target.value;refresh()};

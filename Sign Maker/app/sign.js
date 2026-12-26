@@ -1,6 +1,7 @@
 // Draws the sign. The same code draws the preview (Preview) and the PowerPoint slide (pptxgenjs), so they match.
 const Y='FFB000',K='0A0A0A',R='C00000',B='0B2F7A',W='FFFFFF',G='BFBFBF';
 
+const QR_LINK='https://realapp.ext.hp.com/Redemption/sg/Customer/Index';   // what images.js "qr" opens
 const meter=document.createElement('canvas').getContext('2d');
 // How many lines the text takes at this size, wrapped to `width` inches
 function wrapCount(text,pt,width,bold){
@@ -119,21 +120,31 @@ function drawSign(s,d){
   s.addShape('line',{x:0,y:FY,w:MW,h:0,line:{color:G,width:1}});
   const bullets=(t,x,y,bw,bh,o)=>{const z=fit(t,12.5,bw,bh,{indent:1});T(t.map((v,i)=>({text:v,options:{bullet:{indent:12},breakLine:i<t.length-1}})),x,y,bw,bh,{fontSize:z,...o})};
   if(d.valueClub){
-    s.addImage({data:IMG.logo,x:.2*k,y:6.235,w:2,h:1.03,altText:'ValueClub Extended Warranty'});
-    [['1 Year','15%',2.5],['2 Year','20%',4.15]].forEach(([a,b,x0])=>{
+    // With a free Microsoft 365, the warranty offer moves left to make room for the redemption QR code
+    const q=!!d.foot.qr, bx=q?5*k:5.9*k, bw0=q?MW-1.55-bx:3.45*k;
+    s.addImage({data:IMG.logo,x:(q?.12:.2)*k,y:q?6.3:6.235,w:q?1.75:2,h:q?.9:1.03,altText:'ValueClub Extended Warranty'});
+    [['1 Year','15%',q?2:2.5],['2 Year','20%',q?3.45:4.15]].forEach(([a,b,x0])=>{
       const x=x0*k;
       s.addText(a,{shape:'roundRect',rectRadius:.08,x:x+.2,y:6.1,w:1.1,h:.34,fill:{color:B},color:'FFE000',bold:true,fontSize:15,align:'center',valign:'middle',margin:0});
       T(b,x,6.47,1.5,.7,{fontSize:28,bold:true,color:R,align:'center'});
       T('of product price',x,7.2,1.5,.24,{color:B,bold:true,align:'center'});
     });
-    box(5.9*k,6,3.45*k,1.5,B);
-    bullets(['1-time screen crack replacement','Full replacement of parts and labour','1 to 1 exchange via E-credit (beyond repair)'],5.9*k+.15,6.05,3.45*k-.25,1.2,{color:W});
-    T('Terms & Conditions Apply',5.9*k,7.26,3.45*k-.15,.2,{color:W,fontSize:9,align:'right'});
+    box(bx,6,bw0,1.5,B);
+    bullets(['1-time screen crack replacement','Full replacement of parts and labour','1 to 1 exchange via E-credit (beyond repair)'],bx+.15,6.05,bw0-.25,1.2,{color:W});
+    T('Terms & Conditions Apply',bx,7.26,bw0-.15,.2,{color:W,fontSize:9,align:'right'});
+    if(q){
+      box(MW-1.55,6,1.55,1.5,W);
+      s.addImage({data:d.foot.qr,x:MW-1.355,y:6.02,w:1.16,h:1.16,altText:'QR code: redeem Microsoft 365 at '+QR_LINK});
+      T(run([['Scan to redeem free'],['Microsoft 365 Personal']]),MW-1.53,7.14,1.51,.33,{fontSize:9.5,bold:true,align:'center',color:B});
+    }
   }else{
     box(0,FY,MW,7.5-FY,B);
-    if(steps){T(d.foot.title,.25,6.1,MW-.5,.38,{fontSize:18,bold:true,color:'FFE000'});bullets(d.foot.lines,.25,6.5,MW-.5,.72,{color:W})}
+    if(steps){
+      T(d.foot.title,.25,6.1,MW-1.9,.38,{fontSize:18,bold:true,color:'FFE000'});bullets(d.foot.lines,.25,6.5,MW-1.9,.72,{color:W});
+      s.addImage({data:d.foot.qr,x:MW-1.45,y:6.1,w:1.3,h:1.3,altText:'QR code: redeem Microsoft 365 at '+QR_LINK});
+    }
     else T(d.foot.title,.25,FY+(7.5-FY)/2-.35,MW-.5,.6,{fontSize:FY>6?22:26,bold:true,color:'FFE000',align:'center'});
-    T(d.foot.small,.25,7.26,MW-.5,.2,{color:W,fontSize:9,align:'right'});
+    T(d.foot.small,.25,7.26,MW-(steps?1.9:.5),.2,{color:W,fontSize:9,align:steps?'left':'right'});
   }
 }
 

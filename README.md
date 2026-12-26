@@ -8,7 +8,7 @@ Makes editable PowerPoint signs for 1 to 4 HP laptops at Challenger, Harvey Norm
 2. Check every price against the shop, then tick the boxes.
 3. Press **Save PowerPoint**. The file goes to your Downloads folder.
 
-Prices: Challenger is looked up once a day (Singapore time) and saved in your browser. Gain City shows saved prices here (it is live in the USB version). Harvey Norman is typed in. Anything that could not be loaded today is marked as a saved price.
+Prices: Challenger is looked up once a day (Singapore time) and saved in your browser. Gain City shows saved prices here (it is live in the USB version). Harvey Norman is typed in. For Gain City, a tick box adds "+ 12% Off" (TPM Opening Sale, till 3 Jan 2027). Anything that could not be loaded today is marked as a saved price.
 
 ## USB version
 

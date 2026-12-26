@@ -77,7 +77,7 @@ function Read-GainCity([string]$Html, $Found) {
         $url = [regex]::Match($block, 'href="(https://www\.gaincity\.com/[a-z0-9\-]+)"').Groups[1].Value
         if ($code -and $price -and $url) {
             if (-not $usual) { $usual = $price }
-            $Found[$code] = @([double]::Parse($price, $inv), [double]::Parse($usual, $inv), $url, $today)
+            $Found[$code] = @([double]::Parse($price, $inv), [double]::Parse($usual, $inv), $url, ($block -match 'cart-rule-product-title">\s*12% Off'), $today)
         }
     }
 }
@@ -130,7 +130,8 @@ $saved = @{}
 try {
     $old = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'live.js')) -replace '^window\.LIVE=' -replace ';\s*$' | ConvertFrom-Json
     if ($old.gaincity) {
-        foreach ($p in $old.gaincity.PSObject.Properties) { $v = $p.Value; $saved[$p.Name] = @($v[0], $v[1], $v[2], $(if ($v.Count -gt 3) { $v[3] } else { $old.date })) }
+        # price, usual price, page, in the 12% sale (added 26 Dec 2026, so older files lack it), date seen
+        foreach ($p in $old.gaincity.PSObject.Properties) { $saved[$p.Name] = @($p.Value | ForEach-Object { $_ }); if ($p.Value.Count -lt 4) { $saved[$p.Name] += $old.date } }
         foreach ($k in 'full', 'date', 'time') { $live[$k] = $old.$k }
     }
 } catch { $saved = @{} }
